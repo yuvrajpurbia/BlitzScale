@@ -1,0 +1,39 @@
+# Artillery Base Configuration for BlitzScale Load Testing
+# This file contains shared configuration used by all test scenarios
+
+config:
+  target: "http://localhost:5000"
+
+  # Default phases (can be overridden in specific tests)
+  phases:
+    - duration: 10
+      arrivalRate: 1
+      name: "Warm up"
+
+  # Variables used across tests
+  variables:
+    # Test user credentials (created during test setup)
+    testUserEmail: "loadtest_{{ $randomNumber(1, 100000) }}@test.com"
+    testUserPassword: "LoadTest123!"
+    testUserName: "Load Test User {{ $randomNumber(1, 100000) }}"
+
+  # Custom metrics thresholds
+  ensure:
+    p95: 200          # 95th percentile response time < 200ms
+    maxErrorRate: 1   # Max 1% error rate
+
+  # Plugins
+  plugins:
+    expect: {}
+
+  # Default headers
+  defaults:
+    headers:
+      Content-Type: "application/json"
+      Accept: "application/json"
+
+  # HTTP engine settings for high concurrency
+  http:
+    timeout: 30        # 30 second timeout
+    pool: 100          # Connection pool size
+    maxSockets: 1000   # Max concurrent sockets

@@ -1,0 +1,112 @@
+# Ramp-Up Test - Gradual load increase
+# Purpose: Test system behavior as load increases gradually
+# Users: 0 → 1000 users over 2 minutes, then sustain for 1 minute
+# This helps identify at what point the system starts degrading
+
+config:
+  target: "http://localhost:5000"
+
+  phases:
+    # Phase 1: Warm-up
+    - duration: 10
+      arrivalRate: 5
+      name: "Warm-up"
+
+    # Phase 2: Gradual ramp from 5 to 50 users/sec
+    - duration: 30
+      arrivalRate: 5
+      rampTo: 50
+      name: "Ramp-up to 50/s"
+
+    # Phase 3: Sustain
+    - duration: 20
+      arrivalRate: 50
+      name: "Sustain 50/s"
+
+    # Phase 4: Cool-down
+    - duration: 10
+      arrivalRate: 50
+      rampTo: 5
+      name: "Cool-down"
+
+  processor: "./helpers/functions.js"
+
+  variables:
+    targetProductId: "{{ $processEnvironment.TEST_PRODUCT_ID }}"
+
+  # Performance thresholds
+  ensure:
+    p95: 200              # 95th percentile < 200ms
+    p99: 500              # 99th percentile < 500ms
+    maxErrorRate: 1       # Max 1% error rate
+
+  plugins:
+    expect: {}
+
+  # HTTP settings for high concurrency
+  http:
+    timeout: 30
+    pool: 500
+    maxSockets: 5000
+
+scenarios:
+  # Scenario 1: Quick browse (lightweight)
+  - name: "Quick Browse"
+    weight: 5             # 50% of traffic
+    flow:
+      - get:
+          url: "/api/products"
+          expect:
+            - statusCode:
+                - 200
+                - 429
+
+  # Scenario 2: Product detail view
+  - name: "View Product"
+    weight: 3             # 30% of traffic
+    flow:
+      - get:
+          url: "/api/products"
+          capture:
+            - json: "$.data[0]._id"
+              as: "productId"
+      - get:
+          url: "/api/products/{{ productId }}"
+          expect:
+            - statusCode:
+                - 200
+                - 429
+
+  # Scenario 3: Full purchase flow
+  - name: "Purchase Flow"
+    weight: 2             # 20% of traffic - the critical path
+    flow:
+      # Register with unique user
+      - post:
+          url: "/api/auth/register"
+          beforeRequest: "generateUser"
+          json:
+            name: "{{ userName }}"
+            email: "{{ userEmail }}"
+            password: "{{ userPassword }}"
+          capture:
+            - json: "$.data.token"
+              as: "authToken"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+                - 429
+
+      # Get products and find flash sale
+      - get:
+          url: "/api/products"
+          afterResponse: "extractProductId"
+
+      # Attempt purchase
+      - post:
+          url: "/api/orders/buy"
+          beforeRequest: "preparePurchase"
+          afterResponse: "handlePurchaseResponse"
+          headers:
+            Authorization: "Bearer {{ authToken }}"

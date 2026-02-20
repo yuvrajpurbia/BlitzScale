@@ -1,0 +1,23 @@
+{
+  "name": "blitzscale-tests",
+  "version": "1.0.0",
+  "description": "Load testing suite for BlitzScale flash sale engine",
+  "scripts": {
+    "test:smoke": "artillery run load/smoke-test.yml --output reports/smoke-report.json",
+    "test:ramp": "artillery run load/ramp-up-test.yml --output reports/ramp-report.json",
+    "test:spike": "artillery run load/spike-test.yml --output reports/spike-report.json",
+    "test:stress": "artillery run load/stress-test.yml --output reports/stress-report.json",
+    "test:all": "npm run test:smoke && npm run test:ramp && npm run test:spike",
+    "report:smoke": "artillery report reports/smoke-report.json --output reports/smoke-report.html",
+    "report:ramp": "artillery report reports/ramp-report.json --output reports/ramp-report.html",
+    "report:spike": "artillery report reports/spike-report.json --output reports/spike-report.html",
+    "report:stress": "artillery report reports/stress-report.json --output reports/stress-report.html",
+    "verify": "node scripts/verify-stock.js",
+    "setup": "node scripts/setup-test-data.js"
+  },
+  "dependencies": {
+    "artillery": "^2.0.0",
+    "artillery-plugin-expect": "^2.0.0"
+  },
+  "devDependencies": {}
+}

@@ -1,0 +1,122 @@
+# Spike Test - Sudden burst of traffic
+# Purpose: Test system resilience to sudden traffic spikes (like flash sale start)
+# Pattern: Normal load → Sudden spike → Normal load
+
+config:
+  target: "http://localhost:5000"
+
+  phases:
+    # Phase 1: Normal baseline traffic
+    - duration: 10
+      arrivalRate: 10
+      name: "Normal traffic"
+
+    # Phase 2: SPIKE! Sudden burst of users
+    - duration: 10
+      arrivalRate: 100
+      name: "SPIKE - Flash Sale Start"
+
+    # Phase 3: Sustained high traffic
+    - duration: 20
+      arrivalRate: 50
+      name: "High sustained traffic"
+
+    # Phase 4: Traffic declining
+    - duration: 10
+      arrivalRate: 50
+      rampTo: 10
+      name: "Traffic declining"
+
+  processor: "./helpers/functions.js"
+
+  variables:
+    targetProductId: "{{ $processEnvironment.TEST_PRODUCT_ID }}"
+
+  # Relaxed thresholds during spike
+  ensure:
+    p95: 500
+    p99: 2000
+    maxErrorRate: 5
+
+  plugins:
+    expect: {}
+
+  http:
+    timeout: 60
+    pool: 500
+    maxSockets: 5000
+
+scenarios:
+  # Scenario 1: Direct Purchase (70%)
+  - name: "Flash Sale Rush"
+    weight: 7
+    flow:
+      - post:
+          url: "/api/auth/register"
+          beforeRequest: "generateUser"
+          json:
+            name: "{{ userName }}"
+            email: "{{ userEmail }}"
+            password: "{{ userPassword }}"
+          capture:
+            - json: "$.data.token"
+              as: "authToken"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+
+      - post:
+          url: "/api/orders/buy"
+          beforeRequest: "preparePurchase"
+          afterResponse: "handlePurchaseResponse"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  # Scenario 2: Browse Then Buy (20%)
+  - name: "Browse Then Buy"
+    weight: 2
+    flow:
+      - post:
+          url: "/api/auth/register"
+          beforeRequest: "generateUser"
+          json:
+            name: "{{ userName }}"
+            email: "{{ userEmail }}"
+            password: "{{ userPassword }}"
+          capture:
+            - json: "$.data.token"
+              as: "authToken"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+
+      - get:
+          url: "/api/products"
+          afterResponse: "extractProductId"
+
+      - post:
+          url: "/api/orders/buy"
+          beforeRequest: "preparePurchase"
+          afterResponse: "handlePurchaseResponse"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  # Scenario 3: Just Browsing (10%)
+  - name: "Just Browsing"
+    weight: 1
+    flow:
+      - get:
+          url: "/api/products"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/api/products"
+          capture:
+            - json: "$.data[0]._id"
+              as: "productId"
+      - get:
+          url: "/api/products/{{ productId }}"
+          expect:
+            - statusCode: 200

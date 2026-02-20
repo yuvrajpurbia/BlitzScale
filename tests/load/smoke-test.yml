@@ -1,0 +1,93 @@
+# Smoke Test - Basic functionality verification
+# Purpose: Verify the system works correctly with minimal load
+# Users: 10 virtual users over 30 seconds
+
+config:
+  target: "http://localhost:5000"
+
+  phases:
+    - duration: 30
+      arrivalRate: 1
+      maxVusers: 10
+      name: "Smoke Test"
+
+  processor: "./helpers/functions.js"
+
+  ensure:
+    p95: 500
+    maxErrorRate: 10
+
+  plugins:
+    expect: {}
+
+scenarios:
+  # Scenario 1: Health Check
+  - name: "Health Check"
+    weight: 1
+    flow:
+      - get:
+          url: "/health"
+          expect:
+            - statusCode: 200
+
+  # Scenario 2: Browse Products
+  - name: "Browse Products"
+    weight: 2
+    flow:
+      - get:
+          url: "/api/products"
+          capture:
+            - json: "$.data[0]._id"
+              as: "productId"
+          expect:
+            - statusCode: 200
+      - think: 1
+      - get:
+          url: "/api/products/{{ productId }}"
+          expect:
+            - statusCode: 200
+
+  # Scenario 3: Register and Purchase Flow
+  - name: "Complete Purchase Flow"
+    weight: 3
+    flow:
+      # Step 1: Register with unique email
+      - post:
+          url: "/api/auth/register"
+          beforeRequest: "generateUser"
+          json:
+            name: "{{ userName }}"
+            email: "{{ userEmail }}"
+            password: "{{ userPassword }}"
+          capture:
+            - json: "$.data.token"
+              as: "authToken"
+          expect:
+            - statusCode:
+                - 200
+                - 201
+
+      - think: 1
+
+      # Step 2: Get products and find flash sale
+      - get:
+          url: "/api/products"
+          afterResponse: "extractProductId"
+          expect:
+            - statusCode: 200
+
+      - think: 1
+
+      # Step 3: Attempt purchase
+      - post:
+          url: "/api/orders/buy"
+          beforeRequest: "preparePurchase"
+          afterResponse: "handlePurchaseResponse"
+
+      # Step 4: Check order status if we have an orderId
+      - get:
+          url: "/api/orders/{{ orderId }}/status"
+          ifTrue: "orderId"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          afterResponse: "checkOrderStatus"

@@ -1,0 +1,103 @@
+# Stress Test - 10,000+ Concurrent Users
+# Purpose: Push the system to its limits and find the breaking point
+# Users: Ramp up to 10,000 concurrent requests per second
+# WARNING: This test is resource-intensive. Run on a powerful machine.
+
+config:
+  target: "http://localhost:5000"
+
+  phases:
+    # Phase 1: Warm-up
+    - duration: 30
+      arrivalRate: 50
+      name: "Warm-up"
+
+    # Phase 2: Ramp to 1000/s
+    - duration: 60
+      arrivalRate: 50
+      rampTo: 1000
+      name: "Ramp to 1K/s"
+
+    # Phase 3: Ramp to 5000/s
+    - duration: 60
+      arrivalRate: 1000
+      rampTo: 5000
+      name: "Ramp to 5K/s"
+
+    # Phase 4: Push to 10000/s (THE BIG TEST)
+    - duration: 60
+      arrivalRate: 5000
+      rampTo: 10000
+      name: "STRESS - 10K/s"
+
+    # Phase 5: Sustain 10K load
+    - duration: 60
+      arrivalRate: 10000
+      name: "Sustain 10K/s"
+
+    # Phase 6: Cool-down
+    - duration: 60
+      arrivalRate: 10000
+      rampTo: 100
+      name: "Cool-down"
+
+  processor: "./helpers/functions.js"
+
+  variables:
+    targetProductId: "{{ $processEnvironment.TEST_PRODUCT_ID }}"
+
+  # Thresholds - we want to measure, not necessarily pass
+  ensure:
+    p95: 1000             # Track if we stay under 1s
+    maxErrorRate: 10      # Allow higher error rate to see full behavior
+
+  plugins:
+    expect: {}
+
+  # Maximum HTTP settings
+  http:
+    timeout: 120          # 2 minute timeout
+    pool: 2000
+    maxSockets: 20000
+
+scenarios:
+  # Scenario 1: Purchase attempts (main test)
+  - name: "Purchase Attempt"
+    weight: 6             # 60% are trying to buy
+    flow:
+      - function: "generateUser"
+      - post:
+          url: "/api/auth/register"
+          json:
+            name: "{{ userName }}"
+            email: "{{ userEmail }}"
+            password: "{{ userPassword }}"
+          capture:
+            - json: "$.data.token"
+              as: "authToken"
+
+      - post:
+          url: "/api/orders/buy"
+          beforeRequest: "preparePurchase"
+          afterResponse: "handlePurchaseResponse"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  # Scenario 2: Product views (generates read load)
+  - name: "Product Views"
+    weight: 3             # 30% viewing products
+    flow:
+      - get:
+          url: "/api/products"
+          capture:
+            - json: "$.data[0]._id"
+              as: "productId"
+      - get:
+          url: "/api/products/{{ productId }}"
+
+  # Scenario 3: Health checks (monitoring)
+  - name: "Health Checks"
+    weight: 1             # 10% health checks
+    flow:
+      - get:
+          url: "/health"
